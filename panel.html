@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sovereign Backstage</title>
+<style>
+  :root { --bg: #15161a; --panel: #1f2127; --text: #e9e6df; --muted: #9a978f; --line: #33363e;
+          --go: #3d7a55; --stop: #8a6a2c; --cancel: #8b3a3a; --error: #e48a7f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.5 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 16px 48px; }
+  h1 { font: 600 22px/1.2 Georgia, serif; margin: 0 0 4px; }
+  .hint { color: var(--muted); margin: 0 0 24px; font-size: 15px; }
+  .state { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+  #phase { font-size: 28px; font-weight: 600; }
+  #details { color: var(--muted); margin-top: 4px; min-height: 1.5em; }
+  .buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 18px 0 8px; }
+  button { font: 600 17px/1.2 system-ui, sans-serif; color: #fff; border: 0; border-radius: 10px;
+           padding: 18px 10px; cursor: pointer; }
+  button small { display: block; font-weight: 400; font-size: 13px; opacity: .8; margin-top: 4px; }
+  button:disabled { opacity: .3; cursor: default; }
+  #start { background: var(--go); } #end { background: var(--stop); } #cancel { background: var(--cancel); }
+  #error { color: var(--error); min-height: 1.5em; }
+  #voice { color: var(--error); font-weight: 600; }
+  h2 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 26px 0 8px; text-transform: uppercase;
+       letter-spacing: .06em; }
+  #transcript { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px;
+                min-height: 80px; }
+  #transcript p { margin: 0 0 10px; } #transcript b { color: var(--muted); font-weight: 600; }
+  .styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .styles button { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 14px 10px;
+                   font-size: 16px; text-align: left; }
+  .styles button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+  button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  #style-note { color: var(--muted); font-size: 15px; margin: 8px 0 0; min-height: 1.5em; }
+  @media (max-width: 560px) { .buttons, .styles { grid-template-columns: 1fr; } }
+</style>
+<main>
+  <h1>The Sovereign · backstage</h1>
+  <p class="hint">Keep this screen out of the visitors' view. Reachy runs the show alone; use these only when needed.</p>
+  <div class="state">
+    <div id="phase">Connecting…</div>
+    <div id="details"></div>
+  </div>
+  <div class="buttons">
+    <button id="start" onclick="act('start')" disabled>Start a visit<small>someone is in the circle</small></button>
+    <button id="end" onclick="act('end')" disabled>End now<small>Reachy finishes its line, then the verdict</small></button>
+    <button id="cancel" onclick="act('cancel')" disabled>Cancel<small>silent at once, no verdict, back to waiting</small></button>
+  </div>
+  <p id="voice" role="status"></p>
+  <p id="error" role="alert"></p>
+  <p class="hint" id="wake"></p>
+  <h2>Style for the next visit</h2>
+  <div class="styles" role="group" aria-label="Conversation style for the next visit">
+    <button id="style-strict" onclick="setStyle('strict')" disabled>strict<small>names the next question each turn</small></button>
+    <button id="style-loose" onclick="setStyle('loose')" disabled>loose<small>follows the visitor; bank questions when they fit</small></button>
+    <button id="style-free" onclick="setStyle('free')" disabled>free<small>persona only</small></button>
+  </div>
+  <p id="style-note"></p>
+  <h2>This visit</h2>
+  <div id="transcript"></div>
+</main>
+<script>
+const PHASES = { starting: "Starting…", dormant: "Waiting for a candidate", opening: "Opening",
+                 designation: "Unit number", conversation: "Conversation", verdict: "Verdict",
+                 leaving: "Candidate leaving" };
+const STYLES = ["strict", "loose", "free"];
+const $ = id => document.getElementById(id);
+let busy = false;
+
+function render(s) {
+  $("phase").textContent = PHASES[s.phase] || s.phase;
+  const bits = s.visit_style ? [s.visit_style + " style"] : [];
+  if (s.designation) bits.push("Unit " + s.designation.split("-").pop());
+  if (s.seconds != null) bits.push(Math.floor(s.seconds / 60) + ":" + String(s.seconds % 60).padStart(2, "0"));
+  if (s.called_by) bits.push("called by " + s.called_by);
+  $("details").textContent = bits.join(" · ");
+  $("wake").textContent = s.phase === "starting" ? "" : s.phrase
+    ? `Reachy wakes for a face, for the escorts' line "${s.phrase}", or for Start.`
+    : "The wake phrase is off on this Mac: Reachy wakes for a face or for Start.";
+  $("start").disabled = busy || s.phase !== "dormant";
+  $("voice").textContent = s.saved_voice_only
+    ? "ElevenLabs is failing: Reachy says only saved lines and saved questions. It tries ElevenLabs again within 5 minutes."
+    : "";
+  $("end").disabled = busy || !s.can_end;
+  $("cancel").disabled = busy || !s.can_cancel;
+  STYLES.forEach(name => {
+    const b = $("style-" + name);
+    b.disabled = busy || !s.style;
+    b.setAttribute("aria-pressed", String(s.style === name));
+  });
+  $("style-note").textContent = !s.style ? "" : s.visit_style && s.visit_style !== s.style
+    ? `This visit runs in ${s.visit_style}; ${s.style} starts with the next one.`
+    : "A change applies from the next visit; a conversation under way keeps its style.";
+  const box = $("transcript");
+  box.replaceChildren(...(s.transcript || []).map(t => {
+    const p = document.createElement("p"), who = document.createElement("b");
+    who.textContent = t.speaker + ": ";
+    p.append(who, t.text);
+    return p;
+  }));
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/status");
+    if (r.ok) { render(await r.json()); if (!busy) $("error").textContent = ""; }
+  } catch (e) {
+    $("phase").textContent = "Not connected";
+    $("error").textContent = "The show is not running, or it stopped. Restart ./run.sh run.py.";
+  }
+}
+
+async function act(action) {
+  if (busy) return;
+  if (action === "cancel" && !confirm("Cancel this visit? Reachy falls silent at once, gives no verdict and goes back to waiting.")) return;
+  busy = true;
+  $("error").textContent = "";
+  try {
+    const r = await fetch("/" + action, { method: "POST" });
+    if (!r.ok) $("error").textContent = (await r.json()).detail || "That did not work.";
+  } catch (e) {
+    $("error").textContent = "No answer from the show.";
+  } finally {
+    busy = false;
+    refresh();
+  }
+}
+
+async function setStyle(name) {
+  if (busy) return;
+  busy = true;
+  $("error").textContent = "";
+  try {
+    const r = await fetch("/style/" + name, { method: "POST" });
+    if (!r.ok) $("error").textContent = (await r.json()).detail || "That did not work.";
+  } catch (e) {
+    $("error").textContent = "No answer from the show.";
+  } finally {
+    busy = false;
+    refresh();
+  }
+}
+
+refresh();
+setInterval(refresh, 1000);
+</script>
+</html>

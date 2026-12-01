@@ -1,0 +1,4 @@
+# No extra packages: this project runs on the Python environment that
+# Reachy Mini Control installs for its apps (apps_venv), which already has
+# reachy_mini, reachy_mini_conversation_app 1.1.1, numpy and httpx.
+# run.sh picks that interpreter automatically.
