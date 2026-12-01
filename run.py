@@ -4,10 +4,13 @@
     ./run.sh run.py --check        check persona, voice and backend without a robot
     ./run.sh run.py --voice Herald use another voice (see voice.py)
     ./run.sh run.py --style loose  how the conversation is steered: strict, loose or free (styles.py)
+    ./run.sh run.py --evidence     the verdict names traits and quotes the candidate (off by default)
+    ./run.sh run.py --faces        a face seen by the camera wakes Reachy too (off by default: a dark room)
 
 Before starting: Reachy Mini Control open and Ready (USB), with no app running
-in it. Nobody needs to operate anything during the show; the backstage panel
-(http://127.0.0.1:7870) can still start, end or cancel a visit.
+in it. Reachy wakes for the escorts' phrase or the backstage panel
+(http://127.0.0.1:7870), which can also end or cancel a visit, and change the
+style, the evidence and the faces.
 """
 import argparse
 import asyncio
@@ -79,6 +82,8 @@ def main():
     parser.add_argument("--check", action="store_true", help="check everything except the robot")
     parser.add_argument("--voice", default=voice.VOICE, help=f"one of {', '.join(voice.VOICES)} or a voice id")
     parser.add_argument("--style", choices=styles.STYLES, default="strict", help="how the conversation is steered")
+    parser.add_argument("--evidence", action="store_true", help="the verdict names traits and quotes the candidate")
+    parser.add_argument("--faces", action="store_true", help="a face seen by the camera wakes Reachy too")
     parser.add_argument("--records", type=Path, default=RECORDS, help="where conversations are saved")
     args = parser.parse_args()
 
@@ -87,7 +92,7 @@ def main():
         return check(args.voice)
     import panel
     import sovereign
-    sovereign.install(args.records, args.voice, args.style)
+    sovereign.install(args.records, args.voice, args.style, args.evidence, args.faces)
     instance = backend.prepare_instance()
     preflight()
 
@@ -101,7 +106,12 @@ def main():
     finally:
         sys.argv = argv
     address = panel.serve(lambda: sovereign.running)
-    print(f'The Sovereign wakes for a face, for "{flow.WAKE_PHRASE}", or from the panel. Voice: {args.voice}. Style: {args.style}.')
+    phrase = wake.problem() is None
+    wakes = ["a face"] * args.faces + [f'"{flow.WAKE_PHRASE}"'] * phrase + ["the panel"]
+    print(f"The Sovereign wakes for {' or '.join(wakes)}. Voice: {args.voice}. Style: {args.style}. "
+          f"Evidence in the verdict: {'on' if args.evidence else 'off'}.")
+    if not phrase:
+        print(f"Warning: the wake phrase is off ({wake.problem()}; see wake.py).")
     print(f"Backstage panel: {address} (keep it out of the visitors' view). Ctrl-C to stop.")
     with ReachyMini(host="localhost", connection_mode="localhost_only", automatic_body_yaw=False) as robot:
         guarded = SafeRobot(robot)

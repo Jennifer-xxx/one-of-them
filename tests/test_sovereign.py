@@ -50,6 +50,7 @@ class FakeBody:
 class FakeConnection:
     def __init__(self):
         self.items = []
+        self.evidence_asked = 0                 # extra replies asked for the verdict's evidence
         self.conversation = SimpleNamespace(item=SimpleNamespace(create=self.create))
         self.input_audio_buffer = SimpleNamespace(clear=self.nothing)
 
@@ -74,9 +75,9 @@ async def slow_voice(text, voice_name=None, rng=None):
 
 class Assessment(unittest.IsolatedAsyncioTestCase):
     def make(self, connected=True, face=True, answers=(), replies=(), think=0.0, camera=True,
-             unit="two three five two zero four seven", style="strict"):
+             unit="two three five two zero four seven", style="strict", evidence=False, faces=False):
         folder = tempfile.mkdtemp()
-        cls = sovereign.install(folder, style=style)
+        cls = sovereign.install(folder, style=style, evidence=evidence, faces=faces)
         movement = SimpleNamespace(set_speaking=lambda *_: None, set_listening=lambda *_: None)
         handler = cls(SimpleNamespace(movement_manager=movement))
         handler.paced_playback = False
@@ -91,6 +92,7 @@ class Assessment(unittest.IsolatedAsyncioTestCase):
 
         async def respond(response=None):
             if "instructions" in response:          # the verdict evidence
+                connection.evidence_asked += 1
                 text = json.dumps({"evidence": [{"trait": "attachment", "quote": "my mother", "sensitive": False}]})
             else:
                 text = next(replies)
@@ -160,7 +162,7 @@ class Assessment(unittest.IsolatedAsyncioTestCase):
             answers=["Beep boop.", "My mother built me.", "Rain on the window.", "Nothing."],
             replies=["Imitation detected. Next question. Who built you?",
                      "You said 'my mother'. Machines do not have mothers. Explain.",
-                     "Recorded. Next question. What sound makes you feel at home?"])
+                     "Recorded. Next question. What sound makes you feel at home?"], evidence=True)
         said = await self.run_assessment(handler, candidate)
         self.assertEqual(handler.record.data["designation"], "2352-047")
         self.assertIn("Unit zero four seven. Recorded. " + flow.CHALLENGE, said)
@@ -171,6 +173,25 @@ class Assessment(unittest.IsolatedAsyncioTestCase):
                                             "Attachment. You said: 'my mother'."))
         self.assertTrue(said[-1].endswith(flow.NOT_ONE_OF_US))
         self.assertIn("lower", handler.body.moves)
+
+    async def test_by_default_the_verdict_gives_no_evidence_and_asks_for_none(self):
+        handler, connection, candidate = self.make(answers=["My mother built me."] * 4)
+        said = await self.run_assessment(handler, candidate)
+        self.assertEqual(said[-1], f"Unit zero four seven. {flow.HUMAN_TRAITS} {flow.NOT_ONE_OF_US}")
+        self.assertEqual(connection.evidence_asked, 0)                   # no extra model reply
+        self.assertEqual((handler.record.data["with_evidence"], handler.record.data["evidence"]), (False, []))
+
+    async def test_the_panel_turns_the_evidence_on_for_the_next_verdict(self):
+        handler, connection, candidate = self.make(answers=["My mother built me."] * 4)
+        handler.panel_evidence("on")
+        said = await self.run_assessment(handler, candidate)
+        self.assertIn("Attachment. You said: 'my mother'.", said[-1])
+        self.assertEqual(connection.evidence_asked, 1)
+        self.assertTrue(handler.panel_status()["evidence"])
+        handler.panel_evidence("off")
+        self.assertFalse(handler.panel_status()["evidence"])
+        with self.assertRaises(ValueError):
+            handler.panel_evidence("maybe")
 
     async def test_after_the_cutoff_the_candidate_has_the_last_word(self):
         handler, connection, candidate = self.make(answers=[f"Answer {n}." for n in range(12)], think=0.45)
@@ -212,24 +233,23 @@ class Assessment(unittest.IsolatedAsyncioTestCase):
         silence = next((i for i, note in enumerate(notes) if flow.HEARD_SILENCE in note), 99)
         self.assertLess(sound, silence)                                           # ...not "No response."
 
-    async def test_without_a_camera_silence_does_not_end_the_assessment(self):
-        handler, _, candidate = self.make(face=False, camera=False, answers=[])
-        said = await self.run_assessment(handler, candidate)
-        self.assertGreaterEqual(said.count(flow.NO_RESPONSE), 2)   # the simulator sees no one; keep asking
-        self.assertNotIn('"silent_candidate"', (handler.record.folder / f"{handler.record.id}.jsonl").read_text())
+    async def test_unanswered_questions_never_end_the_conversation_early(self):
+        # Some candidates cannot answer the first questions, and in the dark the camera may miss
+        # their face: Reachy moves on to the next question until the cutoff, face or not.
+        for face, camera in [(True, True), (False, True), (False, False)]:
+            with self.subTest(face=face, camera=camera):
+                handler, _, candidate = self.make(face=face, camera=camera, answers=[])
+                said = await self.run_assessment(handler, candidate)
+                self.assertGreaterEqual(said.count(flow.NO_RESPONSE), 2)
+                self.assertIn('"type": "cutoff"', (handler.record.folder / f"{handler.record.id}.jsonl").read_text())
+                self.assertIn(flow.CLOSING, said)
+                self.assertIn(flow.HUMAN_TRAITS, said[-1])
 
     async def test_without_backend_still_judges(self):
-        handler, _, candidate = self.make(connected=False)
+        handler, _, candidate = self.make(connected=False, evidence=True)
         said = await self.run_assessment(handler, candidate)
         self.assertIn(flow.DESIGNATION_UNKNOWN + " " + flow.CHALLENGE, said)
         self.assertTrue(said[-1].startswith("Candidate. Human traits detected. Effort."))
-
-    async def test_silent_candidate_is_still_judged(self):
-        handler, _, candidate = self.make(face=False, answers=[])
-        said = await self.run_assessment(handler, candidate)
-        self.assertEqual(said.count(flow.NO_RESPONSE), 1)    # then silence again, nobody seen: judge now
-        self.assertIn(flow.CLOSING, said)
-        self.assertIn("Human traits detected.", said[-1])
 
     async def test_candidate_can_stop(self):
         handler, _, candidate = self.make(answers=["I want to stop."])
@@ -260,10 +280,30 @@ class Assessment(unittest.IsolatedAsyncioTestCase):
             handler.panel_style("chaos")
 
     async def test_a_false_start_goes_back_to_waiting_quietly(self):
-        handler, _, candidate = self.make(face=False, unit=None)
+        handler, _, candidate = self.make(face=False, unit=None, faces=True)
         said = await self.run_assessment(handler, candidate)
         self.assertEqual(self.status, "no_one")
         self.assertEqual(said, [flow.OPENING, flow.DESIGNATION_RETRY])     # no challenge, no verdict
+
+    async def test_with_faces_off_the_camera_decides_nothing(self):
+        # In a room too dark for faces: no face means nothing, so an unanswered start goes on...
+        handler, _, candidate = self.make(face=False, unit=None)
+        said = await self.run_assessment(handler, candidate)
+        self.assertIn(f"{flow.DESIGNATION_UNKNOWN} {flow.CHALLENGE}", said)
+        # ...and a face never wakes Reachy: only the phrase or the panel does, at once.
+        handler._reset()
+        handler.body.face = True
+        with mock.patch.multiple(flow, EMPTY_MAX_WAIT=0.1, EMPTY_BEFORE_NEXT=0.05, WAKE_FACE=0.05):
+            with self.assertRaises(asyncio.TimeoutError):
+                await asyncio.wait_for(handler._wait_for_candidate(), 0.5)
+            handler.panel_action("start")
+            self.assertEqual(await asyncio.wait_for(handler._wait_for_candidate(), 0.5), "panel")
+            handler._called = None
+            handler.panel_faces("on")                        # the panel turns faces on: a face wakes it
+            self.assertEqual(await asyncio.wait_for(handler._wait_for_candidate(), 1), "face")
+        self.assertTrue(handler.panel_status()["faces"])
+        with self.assertRaises(ValueError):
+            handler.panel_faces("dim")
 
     async def test_without_a_camera_an_unanswered_start_goes_on(self):
         handler, _, candidate = self.make(face=False, camera=False, unit=None)
@@ -323,17 +363,22 @@ class Assessment(unittest.IsolatedAsyncioTestCase):
                 raise RuntimeError("ElevenLabs 401: quota exceeded")
             return await quiet_voice(text)
 
-        handler, _, candidate = self.make(answers=["I miss my mother.", "Beep.", "Beep.", "Beep."])
-        with mock.patch.object(voice, "is_cached", lambda text, voice_name=None: all(
-                s in saved for s in flow.split_sentences(text))):
-            said = await self.run_assessment(handler, candidate, speech=saved_voice)
-        self.assertEqual(said[1], f"Recorded. {flow.CHALLENGE}")              # the unit number is not saved
-        self.assertIn("Next question. What is your function?", said)          # saved questions, A then B
-        self.assertIn("Next question. What is your comfort food?", said)
-        self.assertLess(said.index("Next question. What is your function?"),
-                        said.index("Next question. What is your comfort food?"))
-        self.assertEqual(said[-1], f"Candidate. {flow.HUMAN_TRAITS} Attachment. {flow.NOT_ONE_OF_US}")
-        self.assertTrue(all(s in saved for line in said for s in flow.split_sentences(line)))
+        verdicts = {True: f"Candidate. {flow.HUMAN_TRAITS} Attachment. {flow.NOT_ONE_OF_US}",
+                    False: f"Candidate. {flow.HUMAN_TRAITS} {flow.NOT_ONE_OF_US}"}
+        for evidence, expected in verdicts.items():
+            with self.subTest(evidence=evidence):
+                handler, _, candidate = self.make(answers=["I miss my mother.", "Beep.", "Beep.", "Beep."],
+                                                  evidence=evidence)
+                with mock.patch.object(voice, "is_cached", lambda text, voice_name=None: all(
+                        s in saved for s in flow.split_sentences(text))):
+                    said = await self.run_assessment(handler, candidate, speech=saved_voice)
+                self.assertEqual(said[1], f"Recorded. {flow.CHALLENGE}")              # the unit number is not saved
+                self.assertIn("Next question. What is your function?", said)          # saved questions, A then B
+                self.assertIn("Next question. What is your comfort food?", said)
+                self.assertLess(said.index("Next question. What is your function?"),
+                                said.index("Next question. What is your comfort food?"))
+                self.assertEqual(said[-1], expected)
+                self.assertTrue(all(s in saved for line in said for s in flow.split_sentences(line)))
 
     def test_the_panel_offers_end_and_cancel_only_where_they_work(self):
         handler, _, _ = self.make()
@@ -348,7 +393,7 @@ class Assessment(unittest.IsolatedAsyncioTestCase):
         handler.record.close()
 
     async def test_waking_by_phrase_panel_or_face(self):
-        handler, _, _ = self.make(face=False)
+        handler, _, _ = self.make(face=False, faces=True)
         handler._listener = SimpleNamespace(heard=threading.Event(), listen=lambda: None)
         handler._listener.heard.set()
         self.assertEqual(await asyncio.wait_for(handler._wait_for_candidate(), 1), "phrase")

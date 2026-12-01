@@ -6,9 +6,11 @@ during the conversation; every other line is fixed and comes from the voice
 cache. Nothing needs an operator, and nothing can stall the loop: without a
 backend, a voice or a model reply, Reachy still reaches the verdict. If ElevenLabs
 fails, Reachy speaks only sentences it has saved: the fixed lines, bank questions
-it has asked before, and a verdict naming traits it has named before. A backstage
+it has asked before, and a verdict naming only traits it has named before. A backstage
 panel (panel.py) can still start a visit, end it early (Reachy finishes its
-line, then gives the verdict) or cancel it (Reachy falls silent at once).
+line, then gives the verdict) or cancel it (Reachy falls silent at once), and
+choose the style, whether the verdict gives its evidence, and whether faces wake
+Reachy (both off by default).
 
 Reachy never talks over the candidate. It answers only once they have really
 finished: a reply written while they paused is dropped if they go on. After
@@ -16,7 +18,7 @@ the cutoff the candidate's answer is the last word, and the verdict follows.
 
 The backend is used sparingly: one session per candidate, opened on waking and
 closed on leaving; replies are text only (Reachy's voice is ElevenLabs), and
-the verdict evidence is one extra reply inside that same session.
+the verdict evidence, when it is on, is one extra reply inside that same session.
 """
 import asyncio
 import logging
@@ -111,9 +113,12 @@ class _ObservedConnection:
             yield event
 
 
-def install(records_dir, voice_name=voice.VOICE, style="strict"):
+def install(records_dir, voice_name=voice.VOICE, style="strict", evidence=False, faces=False):
     """Replace the app's conversation handler with the Sovereign (in this process only).
-    style: how the conversation is steered at first (styles.py); the panel can change it."""
+    style: how the conversation is steered at first (styles.py); evidence: whether the
+    verdict names the traits and quotes the candidate; faces: whether a face seen by the
+    camera wakes Reachy and tells it the circle is empty (off for a room too dark to see
+    them). The panel can change all three."""
     from reachy_mini_conversation_app import huggingface_realtime as realtime
     from reachy_mini_conversation_app.streaming import audio_to_int16
     base = getattr(realtime, "_official_handler", realtime.HuggingFaceRealtimeHandler)
@@ -146,6 +151,8 @@ def install(records_dir, voice_name=voice.VOICE, style="strict"):
             self._called = None             # "phrase" or "panel": wake now
             self._listener = None           # hears the escorts' phrase (wake.py)
             self.style = style              # for the next conversation (the panel may change it)
+            self.evidence = evidence        # for the next verdict (the panel may change it)
+            self.faces = faces              # faces decide when to wake (the panel may change it)
             global running
             running = self
 
@@ -240,8 +247,9 @@ def install(records_dir, voice_name=voice.VOICE, style="strict"):
         async def _wait_for_candidate(self):
             """Until someone is called; returns by what: "phrase", "panel" or "face".
 
-            The escorts' phrase and the panel wake Reachy at once. A face counts only
-            once the circle has been empty for a moment (the last candidate has gone).
+            The escorts' phrase and the panel wake Reachy at once. A face (when faces
+            are on) counts only once the circle has been empty for a moment (the last
+            candidate has gone).
             """
             ready, empty_since, give_up, face_since = False, None, time.monotonic() + flow.EMPTY_MAX_WAIT, None
             while True:
@@ -250,7 +258,7 @@ def install(records_dir, voice_name=voice.VOICE, style="strict"):
                     self._called = self._called or "phrase"
                 if self._called:
                     return self._called
-                face = self.body.face_seen()
+                face = self._face_seen()
                 if not ready:
                     empty_since = None if face else (empty_since or now)
                     ready = bool(empty_since and now - empty_since >= flow.EMPTY_BEFORE_NEXT) or now >= give_up
@@ -314,14 +322,18 @@ def install(records_dir, voice_name=voice.VOICE, style="strict"):
             return verdict.hesitation(pauses[-1], self.record.data["reply_delays"]) if self._pause_noted and pauses else None
 
         async def _nobody_here(self):
-            """Nobody answered the unit number and no face is before Reachy: woken by mistake."""
-            if self.record.candidate_lines() or not self.body.camera_works():
+            """Nobody answered the unit number and no face is before Reachy: woken by mistake.
+            Without faces (off, or no camera) nobody can be seen to be absent: the visit goes on."""
+            if self.record.candidate_lines() or not (self.faces and self.body.camera_works()):
                 return False
             for _ in range(10):
-                if self.body.face_seen():
+                if self._face_seen():
                     return False
                 await asyncio.sleep(0.1)
             return True
+
+        def _face_seen(self):
+            return self.faces and self.body.face_seen()
 
         async def _designation(self):
             """Listen for the unit number; ask once more, then go on without it."""
@@ -375,7 +387,7 @@ def install(records_dir, voice_name=voice.VOICE, style="strict"):
             takes up the question Reachy has just asked, and the assessment closes.
             `plan` steers the model in this assessment's style (styles.py).
             """
-            silences, asked_at, unanswered = 0, None, False   # asked_at: when the reply in progress was asked for
+            asked_at, unanswered = None, False          # asked_at: when the reply in progress was asked for
 
             async def ask(heard="answer"):
                 note = plan.note(heard, deadline - time.monotonic(), self._hesitation())
@@ -406,7 +418,7 @@ def install(records_dir, voice_name=voice.VOICE, style="strict"):
                     if flow.wants_to_end(value):
                         self._stop = "suspended"
                         return
-                    silences, unanswered = 0, True
+                    unanswered = True
                     if asked_at is None and now < deadline and not self._candidate_mid_turn(now):
                         asked_at = await ask()
                 elif kind == "reply":
@@ -436,10 +448,8 @@ def install(records_dir, voice_name=voice.VOICE, style="strict"):
                     if self._answering:                          # a sound with no words ("um") is an answer too
                         asked_at = await ask("sound")
                         continue
-                    silences += 1
-                    if silences >= 2 and self.body.camera_works() and not self.body.face_seen():
-                        self.record.event("silent_candidate")
-                        return                                   # nobody answers and nobody is seen: judge now
+                    # Some cannot answer the first questions: however many go unanswered, the next
+                    # one comes, until the cutoff. (If the candidate has left, the panel ends the visit.)
                     await self._say(flow.NO_RESPONSE)
                     asked_at = await ask("silence")
 
@@ -484,26 +494,31 @@ def install(records_dir, voice_name=voice.VOICE, style="strict"):
             return False
 
         async def _verdict(self):
+            """The verdict; with evidence, it names the traits found and quotes the candidate.
+            Without it (the default) no evidence is asked for: no extra model reply."""
             self.phase = "verdict"
+            with_evidence = self.evidence                        # a change on the panel waits for the next verdict
             lines = self.record.candidate_lines()
-            evidence = asyncio.create_task(self._find_evidence(lines))
+            evidence = asyncio.create_task(self._find_evidence(lines)) if with_evidence else None
             await self._say(flow.CLOSING, tell_model=False)
             self.body.lower()
             await asyncio.sleep(flow.VERDICT_PAUSE)
             await self._say(flow.ASSESSMENT_COMPLETE, tell_model=False)
             self.body.raise_head()
-            try:
-                found = await asyncio.wait_for(evidence, 8)
-            except Exception as exc:
-                self.record.error("evidence", exc)
-                found = []
-            chosen = verdict.choose(found, self.record.longest_pause(), lines, self.record.data["reply_delays"])
+            chosen = []
+            if evidence is not None:
+                try:
+                    found = await asyncio.wait_for(evidence, 8)
+                except Exception as exc:
+                    self.record.error("evidence", exc)
+                    found = []
+                chosen = verdict.choose(found, self.record.longest_pause(), lines, self.record.data["reply_delays"])
             text = verdict.verdict_text(self.record.data["designation"], chosen)
             clips = await self._voice(text)
             if clips is None:                                    # ElevenLabs failed: a verdict of saved sentences
-                chosen = self._saved_evidence(chosen)
+                chosen = self._saved_evidence(chosen) if with_evidence else []
                 text = verdict.verdict_text(None, chosen)
-            self.record.set(evidence=chosen, verdict=text)
+            self.record.set(with_evidence=with_evidence, evidence=chosen, verdict=text)
             if clips is None:
                 await self._say(text, tell_model=False)
             else:
@@ -654,6 +669,7 @@ def install(records_dir, voice_name=voice.VOICE, style="strict"):
         def panel_status(self):
             data = self.record.data if self.record is not None and self.phase != "dormant" else {}
             return {"phase": self.phase, "style": self.style, "visit_style": data.get("style"),
+                    "evidence": self.evidence, "faces": self.faces,
                     "designation": data.get("designation"),
                     "called_by": data.get("called_by"),
                     "seconds": round(time.monotonic() - self.record.started) if data else None,
@@ -691,6 +707,23 @@ def install(records_dir, voice_name=voice.VOICE, style="strict"):
             self.style = name
             log.info("Panel: style %s from the next conversation.", name)
             return name
+
+        def panel_evidence(self, state):
+            """"on": the next verdict names the traits and quotes the candidate; "off": it does not."""
+            if state not in ("on", "off"):
+                raise ValueError(f"Evidence is on or off, not {state}.")
+            self.evidence = state == "on"
+            log.info("Panel: evidence %s from the next verdict.", state)
+            return state
+
+        def panel_faces(self, state):
+            """"on": a face wakes Reachy and the circle must be empty before the next one; "off" (a
+            room too dark for faces): only the escorts' phrase and Start wake it. Applies at once."""
+            if state not in ("on", "off"):
+                raise ValueError(f"Faces are on or off, not {state}.")
+            self.faces = state == "on"
+            log.info("Panel: faces %s.", state)
+            return state
 
         def _note_pause(self, now, lag):
             """The first sound after Reachy's question: record how long they took to start."""

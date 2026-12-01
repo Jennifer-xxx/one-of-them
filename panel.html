@@ -27,13 +27,14 @@
   #transcript { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px;
                 min-height: 80px; }
   #transcript p { margin: 0 0 10px; } #transcript b { color: var(--muted); font-weight: 600; }
-  .styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .styles button { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 14px 10px;
-                   font-size: 16px; text-align: left; }
-  .styles button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .choices.two { grid-template-columns: repeat(2, 1fr); }
+  .choices button { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 14px 10px;
+                    font-size: 16px; text-align: left; }
+  .choices button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
   button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-  #style-note { color: var(--muted); font-size: 15px; margin: 8px 0 0; min-height: 1.5em; }
-  @media (max-width: 560px) { .buttons, .styles { grid-template-columns: 1fr; } }
+  .note { color: var(--muted); font-size: 15px; margin: 8px 0 0; min-height: 1.5em; }
+  @media (max-width: 560px) { .buttons, .choices, .choices.two { grid-template-columns: 1fr; } }
 </style>
 <main>
   <h1>The Sovereign · backstage</h1>
@@ -51,12 +52,24 @@
   <p id="error" role="alert"></p>
   <p class="hint" id="wake"></p>
   <h2>Style for the next visit</h2>
-  <div class="styles" role="group" aria-label="Conversation style for the next visit">
-    <button id="style-strict" onclick="setStyle('strict')" disabled>strict<small>names the next question each turn</small></button>
-    <button id="style-loose" onclick="setStyle('loose')" disabled>loose<small>follows the visitor; bank questions when they fit</small></button>
-    <button id="style-free" onclick="setStyle('free')" disabled>free<small>persona only</small></button>
+  <div class="choices" role="group" aria-label="Conversation style for the next visit">
+    <button id="style-strict" onclick="post('/style/strict')" disabled>strict<small>names the next question each turn</small></button>
+    <button id="style-loose" onclick="post('/style/loose')" disabled>loose<small>follows the visitor; bank questions when they fit</small></button>
+    <button id="style-free" onclick="post('/style/free')" disabled>free<small>persona only</small></button>
   </div>
-  <p id="style-note"></p>
+  <p class="note" id="style-note"></p>
+  <h2>Evidence in the verdict</h2>
+  <div class="choices two" role="group" aria-label="Evidence in the next verdict">
+    <button id="evidence-off" onclick="post('/evidence/off')" disabled>Off<small>"Human traits detected. You are not one of us."</small></button>
+    <button id="evidence-on" onclick="post('/evidence/on')" disabled>On<small>also names traits and quotes the candidate</small></button>
+  </div>
+  <p class="note" id="evidence-note"></p>
+  <h2>Wake by face</h2>
+  <div class="choices two" role="group" aria-label="Whether a face wakes Reachy">
+    <button id="faces-off" onclick="post('/faces/off')" disabled>Off<small>only the escorts' line or Start wakes Reachy</small></button>
+    <button id="faces-on" onclick="post('/faces/on')" disabled>On<small>a face in the circle wakes it too</small></button>
+  </div>
+  <p class="note" id="faces-note"></p>
   <h2>This visit</h2>
   <div id="transcript"></div>
 </main>
@@ -75,9 +88,10 @@ function render(s) {
   if (s.seconds != null) bits.push(Math.floor(s.seconds / 60) + ":" + String(s.seconds % 60).padStart(2, "0"));
   if (s.called_by) bits.push("called by " + s.called_by);
   $("details").textContent = bits.join(" · ");
-  $("wake").textContent = s.phase === "starting" ? "" : s.phrase
-    ? `Reachy wakes for a face, for the escorts' line "${s.phrase}", or for Start.`
-    : "The wake phrase is off on this Mac: Reachy wakes for a face or for Start.";
+  const wakes = [s.faces && "a face", s.phrase && `the escorts' line "${s.phrase}"`, "Start"].filter(Boolean);
+  $("wake").textContent = s.phase === "starting" ? ""
+    : "Reachy wakes for " + (wakes.length > 1 ? wakes.slice(0, -1).join(", ") + " or " : "") + wakes.at(-1) + "."
+      + (s.phrase ? "" : " (The wake phrase is off on this Mac.)");
   $("start").disabled = busy || s.phase !== "dormant";
   $("voice").textContent = s.saved_voice_only
     ? "ElevenLabs is failing: Reachy says only saved lines and saved questions. It tries ElevenLabs again within 5 minutes."
@@ -92,6 +106,15 @@ function render(s) {
   $("style-note").textContent = !s.style ? "" : s.visit_style && s.visit_style !== s.style
     ? `This visit runs in ${s.visit_style}; ${s.style} starts with the next one.`
     : "A change applies from the next visit; a conversation under way keeps its style.";
+  ["evidence", "faces"].forEach(key => [["off", false], ["on", true]].forEach(([name, on]) => {
+    const b = $(key + "-" + name);
+    b.disabled = busy || s[key] == null;
+    b.setAttribute("aria-pressed", String(s[key] === on));
+  }));
+  $("evidence-note").textContent = s.evidence == null ? ""
+    : "A change applies from the next verdict; a verdict already begun keeps its own.";
+  $("faces-note").textContent = s.faces == null ? ""
+    : "Applies at once. Turn it on only if the circle is lit well enough for the camera.";
   const box = $("transcript");
   box.replaceChildren(...(s.transcript || []).map(t => {
     const p = document.createElement("p"), who = document.createElement("b");
@@ -111,28 +134,18 @@ async function refresh() {
   }
 }
 
-async function act(action) {
+function act(action) {
   if (busy) return;
   if (action === "cancel" && !confirm("Cancel this visit? Reachy falls silent at once, gives no verdict and goes back to waiting.")) return;
-  busy = true;
-  $("error").textContent = "";
-  try {
-    const r = await fetch("/" + action, { method: "POST" });
-    if (!r.ok) $("error").textContent = (await r.json()).detail || "That did not work.";
-  } catch (e) {
-    $("error").textContent = "No answer from the show.";
-  } finally {
-    busy = false;
-    refresh();
-  }
+  post("/" + action);
 }
 
-async function setStyle(name) {
+async function post(path) {
   if (busy) return;
   busy = true;
   $("error").textContent = "";
   try {
-    const r = await fetch("/style/" + name, { method: "POST" });
+    const r = await fetch(path, { method: "POST" });
     if (!r.ok) $("error").textContent = (await r.json()).detail || "That did not work.";
   } catch (e) {
     $("error").textContent = "No answer from the show.";

@@ -6,6 +6,7 @@
     ./run.sh rehearse.py --visitor all         every simulated visitor once, then a timing table
     ./run.sh rehearse.py --deepseek            DeepSeek instead of the Reachy backend
     ./run.sh rehearse.py --style loose         how the conversation is steered (styles.py); "all" runs each
+    ./run.sh rehearse.py --evidence            the verdict names traits and quotes the candidate
 
 Nothing is spoken (no robot, no ElevenLabs credits). The clock counts what takes time
 in the room: Reachy's lines at the length of their cached voice, the candidate thinking
@@ -78,8 +79,9 @@ class Keyboard:
 
 
 class Rehearsal:
-    def __init__(self, chat, candidate, model_delay=None, style="strict", seed=None):
+    def __init__(self, chat, candidate, model_delay=None, style="strict", seed=None, evidence=False):
         self.chat, self.candidate, self.style = chat, candidate, style
+        self.evidence = evidence            # the verdict names traits and quotes, as in the show with --evidence
         self.seed = seed                    # the same questions for every run with this seed (comparisons)
         self.model_delay = model_delay      # None: the real reply time counts
         self.clock = 0.0                    # simulated seconds since the candidate stepped into the circle
@@ -192,6 +194,13 @@ class Rehearsal:
         await self.say(flow.CLOSING, tell=False)
         self.clock += flow.VERDICT_PAUSE
         await self.say(flow.ASSESSMENT_COMPLETE, tell=False)
+        chosen = await self.find_evidence() if self.evidence else []
+        text = verdict.verdict_text(designation, chosen)
+        self.record.set(with_evidence=self.evidence, evidence=chosen, verdict=text)
+        await self.say(text, tell=False)
+
+    async def find_evidence(self):
+        """As in the show: the model's evidence, else DeepSeek's, else local rules."""
         lines = self.record.candidate_lines()
         found, source = [], "local"
         try:
@@ -206,10 +215,8 @@ class Rehearsal:
                 source = "deepseek"
             except Exception as exc:
                 print(f"  (DeepSeek evidence failed: {exc})")
-        chosen = verdict.choose(found, self.record.longest_pause(), lines, self.record.data["reply_delays"])
-        text = verdict.verdict_text(designation, chosen)
-        self.record.set(evidence=chosen, verdict=text, evidence_source=source)
-        await self.say(text, tell=False)
+        self.record.set(evidence_source=source)
+        return verdict.choose(found, self.record.longest_pause(), lines, self.record.data["reply_delays"])
 
     def finish(self, status):
         self.record.close(status)
@@ -242,7 +249,7 @@ async def main(args):
             with open(args.answers, encoding="utf-8") as file:
                 answers = [line.rstrip("\n") for line in file if not line.startswith("#")]
         async with session() as chat:
-            await Rehearsal(chat, Keyboard(answers), model_delay, args.style).run()
+            await Rehearsal(chat, Keyboard(answers), model_delay, args.style, evidence=args.evidence).run()
         return
     names = list(visitors.PEOPLE) if args.visitor == "all" else [args.visitor]
     chosen = list(styles.STYLES) if args.style == "all" else [args.style]
@@ -254,7 +261,8 @@ async def main(args):
         print(f"\n===== visitor: {name} · style: {style}")
         async with session() as chat:
             seed = name if len(chosen) > 1 else None        # comparing styles: the same questions for each
-            results.append(((name, style), await Rehearsal(chat, visitors.Visitor(name), model_delay, style, seed).run()))
+            rehearsal = Rehearsal(chat, visitors.Visitor(name), model_delay, style, seed, evidence=args.evidence)
+            results.append(((name, style), await rehearsal.run()))
     if len(results) > 1:
         table(results)
 
@@ -265,6 +273,7 @@ if __name__ == "__main__":
     parser.add_argument("--visitor", choices=[*visitors.PEOPLE, "all"], help="a simulated visitor answers")
     parser.add_argument("--deepseek", action="store_true", help="use DeepSeek instead of the Reachy backend")
     parser.add_argument("--style", choices=[*styles.STYLES, "all"], default="strict", help="how the conversation is steered")
+    parser.add_argument("--evidence", action="store_true", help="the verdict names traits and quotes the candidate")
     try:
         asyncio.run(main(parser.parse_args()))
     except KeyboardInterrupt:

@@ -11,8 +11,10 @@ WAKE_WORDS = ("sovereign", "candidate")   # what must be heard of it, in this or
 # After the verdict, escorts take the candidate away, so Reachy gives no directions.
 
 # --- Timing, in seconds -------------------------------------------------------
-# A visit takes about 2:15: the opening ~20 s, the unit number, a ~60 s conversation, the verdict ~20 s.
-WRAP_UP_AT = 98          # after waking: the soft cutoff. The candidate's answer is then the last word.
+# A visit takes about 2:10: the opening ~20 s, the unit number, a ~65 s conversation, and the verdict
+# ~12 s (~20 s with its evidence).
+WRAP_UP_AT = 105         # after waking: the soft cutoff. The candidate's answer is then the last word.
+                         # (98 when the verdict always gave evidence: the 7 s it saves leave room for the third question)
 MIN_CONVERSATION = 40    # the conversation itself always gets at least this long
 END_OF_TURN = 1.5        # quiet this long after speech (beyond the backend's own 0.5 s) = they have finished
 ANSWER_WINDOW = 5        # after the cutoff, a question Reachy has just asked gets this long to be taken up
@@ -20,8 +22,8 @@ MAX_OVERRUN = 30         # stop waiting this long after the cutoff (nobody is ev
 SILENCE = 8              # no sound at all this long: "No response. Recorded." (any sound, even "um", is an answer)
 MIC_REOPEN = 0.3         # the microphone stays closed this long after Reachy speaks
 DESIGNATION_WAIT = 10    # how long to wait for the unit number
-WAKE_FACE = 1.5          # a face this long wakes Reachy (as do the escorts' phrase and the panel)
-EMPTY_BEFORE_NEXT = 3    # the circle must be empty this long before the next wake...
+WAKE_FACE = 1.5          # with faces on, a face this long wakes Reachy (the escorts' phrase and the panel always do)
+EMPTY_BEFORE_NEXT = 3    # the circle must be empty this long before a face may wake it again...
 EMPTY_MAX_WAIT = 20      # ...but never wait longer than this for it
 LEAVE_WAIT = 12          # after the verdict, time for the escorts to take the candidate out
 FIRST_WORD = 1.0         # the head is rising this long before the first word

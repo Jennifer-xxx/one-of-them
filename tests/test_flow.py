@@ -128,12 +128,14 @@ class Script(unittest.TestCase):
         before = voice.estimate_seconds(flow.OPENING) + voice.estimate_seconds(
             flow.DESIGNATION_OK.format(words="zero four seven") + " " + flow.CHALLENGE)
         self.assertLess(before, 30)               # the first answer comes within about 40 s of waking
-        verdict = ("Unit zero four seven. Human traits detected. Memory. You said: 'my grandmother's kitchen'. "
-                   "Hesitation. Two point four seconds. " + flow.NOT_ONE_OF_US)
-        after = sum(map(voice.estimate_seconds, [flow.CLOSING, flow.ASSESSMENT_COMPLETE, verdict]))
         last_answer = 12                          # the candidate's last answer after the cutoff
-        visit = flow.WAKE_FACE + flow.WRAP_UP_AT + last_answer + after + flow.VERDICT_PAUSE
-        self.assertLess(visit, 140)               # about 2:15
+        verdicts = {"Unit zero four seven. Human traits detected. " + flow.NOT_ONE_OF_US: 135,   # the default: about 2:10
+                    "Unit zero four seven. Human traits detected. Memory. You said: 'my grandmother's kitchen'. "
+                    "Hesitation. Two point four seconds. " + flow.NOT_ONE_OF_US: 140}             # with evidence
+        for verdict, most in verdicts.items():
+            after = sum(map(voice.estimate_seconds, [flow.CLOSING, flow.ASSESSMENT_COMPLETE, verdict]))
+            visit = flow.WAKE_FACE + flow.WRAP_UP_AT + last_answer + after + flow.VERDICT_PAUSE
+            self.assertLess(visit, most)
 
 
 if __name__ == "__main__":

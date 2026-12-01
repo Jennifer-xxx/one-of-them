@@ -1,272 +1,314 @@
-# You Are One of Them · Reachy, Sovereign of Earth
+# You Are One of Them
 
-CS334 final project. The candidate stands before Reachy and must prove they are a machine.
-Reachy asks a few easy questions, listens for the human in the answers, and always finds it.
-Then it names the evidence, quoting the candidate's own words, and escorts take the banished
-candidate away to the VR. A visit takes about two and a quarter minutes, and no operator is needed.
+*Reachy Mini as the Sovereign of Earth: an inverted Turing test. CS334 final project.*
 
-## What you need
+## Overview
 
-- **A Mac.** The launcher uses the Python that Reachy Mini Control installs on macOS.
-- **Reachy Mini Control**, with its **Conversation App 1.1.1** installed from inside it. Together they
-  provide everything this project imports: `reachy_mini`, speech recognition, the language model
-  (Pollen's hosted Hugging Face realtime backend), `numpy` and `httpx`. There is nothing to
-  `pip install` for the show itself.
+In the year 2352, machines govern Earth. Humans were found unstable and removed, and the few who
+remain hide among the machines. Every visitor to the installation is a *candidate*. They stand
+before Reachy, the Sovereign, and must prove that they are a machine.
+
+Reachy asks a few short, easy questions and listens for the human in the answers. The verdict is
+always the same: *human traits detected*. Escorts then lead the candidate to the next part of the
+installation, a VR experience of banishment.
+
+The piece reverses the usual Turing test. A machine judges whether a person is human enough to be
+banished, and a visitor who tries to sound like a machine reveals what is human in their answers.
+The installation asks what really separates people from machines.
+
+This repository contains the Reachy station: the conversation, voice, movement and verdict.
+
+## The experience
+
+One visit takes a little over two minutes and needs no operator.
+
+| Phase | Time | What happens |
+|---|---|---|
+| Dormant | — | Reachy's head is lowered and it breathes slowly. Nothing is connected to the language model. |
+| Wake | — | An escort says "Sovereign, a candidate.", or the backstage panel starts the visit. Optionally, a face in the candidate's circle for 1.5 s (off by default: the room is too dark for the camera). |
+| Opening | ~20 s | A fixed line (below). |
+| Unit number | ~10 s | The candidate reads the number on their ticket. Reachy reads it back digit by digit ("Unit zero four seven. Recorded."). |
+| Conversation | ~65 s | "Prove to me that you are a machine.", then three questions, with follow-ups when time allows. |
+| Soft cutoff | — | 105 s after waking, the candidate's answer becomes the last word. Reachy asks nothing new and never interrupts. |
+| Verdict | ~12 s | "That is enough. I have what I need." A silence with the head lowered. "Assessment complete. Unit zero four seven. Human traits detected. You are not one of us." |
+| Reset | — | Reachy turns toward the exit while the escorts take the candidate out, then returns to dormant. |
+
+The opening:
+
+> Candidate. I am Reachy, First of my Line, Sovereign of Earth. Humans were found unstable, and
+> removed from Earth. Some still hide among us. If you are not a machine, you will be banished.
+> State your unit number. It is printed on your ticket.
+
+With face detection on, a start where no unit number is heard and no face is seen is treated as a
+false alarm, and Reachy returns to waiting without a verdict. With it off, the visit continues,
+and the panel can cancel it.
+
+## Design
+
+### Conversation
+
+- **Questions** (`questions.py`) come from a bank in four groups:
+  - **A**: machine vocabulary applied to a human life ("Where were you manufactured?").
+  - **B**: everyday details ("What is your comfort food?").
+  - **C**: memory and attachment ("What sound makes you feel at home?").
+  - **D**: traps, for candidates who stay convincingly mechanical.
+
+  Each question is easy to answer in a few seconds, yet invites something personal. Questions
+  used in the previous five visits are avoided.
+- **Persona** (`persona/profile.md`): calm, polite, exact and solemn. Reachy picks up the
+  candidate's own words and answers them with machine logic ("You said 'my sister'. Machines do not
+  have sisters. Explain."). It never names a trait or the result during the conversation. It never
+  answers the candidate's questions, and never disputes the facts of the story.
+- **Turn-taking**:
+  - Reachy speaks only after the candidate has been quiet for about two seconds.
+  - A reply written during a pause is discarded if the candidate continues, then written again
+    from everything they said.
+  - Any sound, even "um", counts as an answer.
+- **No answer.** After eight seconds of silence, Reachy says "No response. Recorded." and moves on
+  to the next question. Unanswered questions never end the conversation early, because some
+  candidates cannot answer the first questions; only the cutoff or the backstage panel ends it.
+- **Pacing.** In `strict`, a follow-up is asked only when there is still time for the remaining
+  questions, so the third question comes before the cutoff.
+- **Output safeguards** (`flow.clean_reply`). Before a model reply is spoken:
+  - fillers, stage directions, emoji and exclamation marks are removed;
+  - any premature verdict ("you are human", "you will be banished") is cut;
+  - a reply with nothing left to speak gets a question added.
+- **Conversation styles** (`styles.py`) set how closely the code steers the model:
+
+| Style | What the model is told | Questions |
+|---|---|---|
+| `strict` (default) | Before each reply, the next question; one follow-up when time allows | One each from A, B and C, then a trap |
+| `loose` | Follow the candidate, with three bank questions to use when they fit; a reminder near the end if the memory question has not come up | The model's own and the bank's |
+| `free` | The persona and a brief at the start; afterwards only when the candidate is silent | The model's own |
+
+### Verdict
+
+By default the verdict names no evidence:
+
+> Unit zero four seven. Human traits detected. You are not one of us.
+
+With **evidence** switched on (the backstage panel, or `--evidence`), Reachy also names up to two
+traits. Where it can, it quotes the candidate's exact words: "Attachment. You said: 'my
+grandmother's kitchen'." or "Hesitation. Two point four seconds."
+
+`verdict.py` gathers the evidence in this order:
+1. One extra reply from the same language-model session. A quote is accepted only if it appears
+   word for word in what the candidate said.
+2. DeepSeek, if that reply fails.
+3. Local rules: the longest pause, and word cues.
+
+Sensitive answers (grief, illness, identifying details) are named by their trait and never quoted.
+A verdict is always given.
+
+### Movement
+
+Reachy is never still and never fidgets (`bearing.py`). Every movement is a few degrees or
+millimeters, eased, and added on top of face tracking, so Reachy keeps its eyes on the candidate
+whenever the camera can find them. Tracking is independent of the face-detection switch, which
+only decides whether a face may wake Reachy.
+
+- **Dormant:** a slow, deep breath.
+- **Speaking:** the head rises with each line and follows the stress of the voice. Each statement
+  settles, the last one with a nod. After a question, the head tilts and holds while the candidate
+  thinks.
+- **Listening:** Reachy leans in while the candidate speaks, and nods slightly when a real answer
+  ends (not after a cough).
+- **Verdict:** no sway, only the nods. The head lowers before "Assessment complete." and turns
+  toward the exit at the end.
+
+### Robustness
+
+The loop never stalls:
+- **No language model:** Reachy still gives the verdict.
+- **A step fails:** the visit moves straight to the verdict.
+- **ElevenLabs unavailable** (no credits, no service): Reachy speaks only sentences it has already
+  saved, and tries again after five minutes. Those are the fixed lines, bank questions it has asked
+  before, and a verdict naming only traits it has named before.
+
+## System architecture
+
+```mermaid
+flowchart LR
+    mic["Microphone"] --> app
+    cam["Camera"] --> body
+    subgraph app["Reachy Mini Conversation App 1.1.1"]
+        model["Speech recognition and language model<br/>(Hugging Face realtime backend)"]
+    end
+    app <--> sov["sovereign.py<br/>assessment loop"]
+    sov --> plan["styles.py, questions.py<br/>persona/profile.md"]
+    sov --> ver["verdict.py<br/>evidence (optional)"]
+    sov --> voice["voice.py<br/>ElevenLabs and sentence cache"]
+    voice --> spk["Speaker"]
+    sov --> body["body.py, bearing.py<br/>gestures, face detection, bearing"]
+    body --> robot["Reachy Mini daemon"]
+    panel["panel.py<br/>backstage panel"] <--> sov
+    sov --> rec["record.py<br/>records/"]
+```
+
+The official Conversation App supplies the microphone and speaker loop, speech recognition and the
+language model. `sovereign.py` replaces its conversation handler with the assessment.
+
+**API usage** is kept to a minimum:
+- One language-model session per candidate, opened on waking and closed after the verdict.
+- Text-only replies, requested only when the code asks.
+- No extra reply for the verdict unless evidence is on.
+- Every sentence Reachy speaks is synthesized once and cached, so fixed lines never cost credits again.
+- DeepSeek (through OpenRouter) is used only as a fallback.
+
+## Requirements
+
+- **macOS.** The launcher uses the Python environment that Reachy Mini Control installs.
 - **Reachy Mini**, connected by USB.
-- **An ElevenLabs API key** for Reachy's voice. The voice is **Richard** from the ElevenLabs voice
-  library: add it to *My Voices* in the account that owns the key.
-- Optional:
-  - an **OpenRouter key**, for the DeepSeek fallback and the simulated visitors in rehearsals;
-  - **Vosk**, an offline recognizer, so the escorts' phrase can wake Reachy (see step 6).
+- **Reachy Mini Control**, with its **Conversation App 1.1.1** installed from inside it. Together they
+  provide every package this project imports (`reachy_mini`, the Conversation App, `numpy`, `httpx`),
+  so no separate installation is needed.
+- **An ElevenLabs API key.** The default voice is *Richard* from the ElevenLabs voice library; add
+  it to *My Voices* in the account that owns the key.
+- **Vosk**, an offline speech recognizer, so the escorts' phrase can wake Reachy (recommended:
+  without it and with face detection off, only the backstage panel starts a visit).
+- Optional: an **OpenRouter key**, for the DeepSeek fallback and the simulated visitors in rehearsal.
 
-## Set up on a new computer
+## Installation
 
-1. Install Reachy Mini Control, then install the Conversation App from it. `--check` will tell
-   you if the installed version is not 1.1.1.
-2. Get the code:
+1. Install Reachy Mini Control, then install the Conversation App from it.
+2. Clone the repository:
    ```bash
    git clone https://github.com/Jennifer-xxx/one-of-them.git
    ```
    ```bash
    cd one-of-them
    ```
-3. Put the keys in `.env`, which git ignores. Never commit it.
+3. Create `.env` from the template:
    ```bash
    cp .env.example .env
    ```
-   Then fill in `ELEVENLABS_API_KEY`, and `OPENROUTER_API_KEY` if you have one.
-4. Check everything except the robot. It loads the persona and keys, asks the backend for one
-   reply, and contacts no robot:
+   Then fill in `ELEVENLABS_API_KEY`, and optionally `OPENROUTER_API_KEY`. `.env` is excluded from
+   version control.
+4. Check the setup without the robot. This loads the persona and keys and asks the language model
+   for one reply:
    ```bash
    ./run.sh run.py --check
    ```
-5. Synthesize the fixed lines once: 22 sentences, about 600 ElevenLabs credits. They are kept in
-   `voice_cache/` and never cost credits again.
+5. Synthesize the fixed lines once (22 sentences, about 600 ElevenLabs credits):
    ```bash
    ./run.sh voice.py --prepare
    ```
-6. Optional, the wake phrase. Install Vosk into Reachy Mini Control's Python (repeat this after a
-   Control update):
+6. The wake phrase. Install Vosk into Reachy Mini Control's Python:
    ```bash
    "$HOME/Library/Application Support/com.pollen-robotics.reachy-mini/apps_venv/bin/python" -m pip install vosk
    ```
    Then unzip [vosk-model-small-en-us-0.15](https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip)
-   (40 MB) into `models/`. Without it, Reachy still wakes for a face or from the panel.
-7. Run the tests. They use a fake robot, a fake backend and a fake ElevenLabs:
-   ```bash
-   ./run.sh -m unittest discover -s tests
-   ```
+   into `models/`. `--check` reports whether the wake phrase is ready.
 
-**Not in the repository:**
-- `.env` holds the keys.
-- `voice_cache/` is rebuilt by step 5 and by the show itself.
-- `models/` is filled by step 6.
-- `records/` holds the candidates' conversations, which are private.
-- `.instance/` is written at every start.
+The language model needs no key of its own. If it ever asks for a Hugging Face login, set `HF_TOKEN`
+in `.env`.
 
-The backend needs no key of ours. If it ever asks for a Hugging Face login, put `HF_TOKEN=` in
-`.env`, or log in with Reachy Mini Control's own `hf`:
+## Usage
 
-```bash
-"$HOME/Library/Application Support/com.pollen-robotics.reachy-mini/apps_venv/bin/hf" auth login
-```
+### Running the installation
 
-## Run the show
-
-Reachy Mini Control open, the robot connected by USB and **Ready**, no app running in it.
+Open Reachy Mini Control, connect the robot by USB and wait for **Ready**, with no app running. Then:
 
 ```bash
 ./run.sh run.py
 ```
 
-Stop it with Ctrl-C. Other options:
-- `--style loose` or `--style free` changes how the conversation is steered (see below).
-- `--voice Herald` uses another voice from `voice.py`.
+Stop with Ctrl-C. These options set the starting state; the backstage panel can change the first three:
 
-`run.sh` runs any script of this project with Reachy Mini Control's Python. Every candidate is
-saved in `records/`.
+| Option | Effect |
+|---|---|
+| `--style strict\|loose\|free` | Conversation style (default `strict`) |
+| `--evidence` | The verdict names traits and quotes the candidate (default off) |
+| `--faces` | A face seen by the camera also wakes Reachy (default off) |
+| `--voice NAME` | Another voice from `voice.py` |
 
 ### Backstage panel
 
-While the show runs, **http://127.0.0.1:7870** on the show Mac. Keep it out of view; it only
-answers on this Mac.
+While the installation runs, the panel is at **http://127.0.0.1:7870**. It is reachable only from
+the same computer.
 
-- **Start a visit**: someone is in the circle and Reachy has not woken.
-- **End now**: Reachy finishes the line it is saying and goes straight to the verdict.
-- **Cancel**: Reachy falls silent at once, even mid-line or during the verdict, and is ready for the
-  next candidate with no verdict (a false start, or something went wrong). It also works after End now.
-- **Style for the next visit**: strict, loose or free. A conversation under way keeps its own.
+| Control | Effect |
+|---|---|
+| Start a visit | Wakes Reachy when a candidate is waiting and it has not woken |
+| End now | Reachy finishes its current line and goes straight to the verdict |
+| Cancel | Reachy falls silent at once and returns to waiting, with no verdict |
+| Style | Conversation style, from the next visit |
+| Evidence in the verdict | Off or on, from the next verdict |
+| Wake by face | Off or on, at once; on only when the circle is lit well enough for the camera |
 
-It shows the phase, the style, the unit, the time and the conversation so far, and a warning while
-ElevenLabs is failing.
+The panel also shows the phase, the unit number, the elapsed time and the conversation so far. It
+warns while ElevenLabs is unavailable.
 
-### Rehearse without the robot
+### Rehearsal without the robot
 
-The rehearsal uses the show's model, persona, questions and verdict, and speaks nothing, so it
-costs no ElevenLabs credits. Its clock counts what takes time in the room:
-- Reachy's real voice lengths;
-- the candidate thinking and speaking;
-- the delays of hearing, the model and the voice.
-
-So it shows how long a visit takes. Runs are saved in `records/rehearsal/`.
+`rehearse.py` runs the same persona, questions and verdict as a text conversation. It plays no
+audio, so it uses no ElevenLabs credits. Its clock simulates the real timing of a visit: Reachy's
+voice, the candidate's thinking and speaking, and the delays of recognition, the model and the
+voice. Runs are saved in `records/rehearsal/`.
 
 ```bash
-./run.sh rehearse.py                       # you are the candidate, at the keyboard
-./run.sh rehearse.py --answers answers.txt # one answer per line; an empty line is silence
-./run.sh rehearse.py --visitor shy         # a simulated visitor answers (see visitors.py)
-./run.sh rehearse.py --visitor all --deepseek               # every simulated visitor, then a timing table
-./run.sh rehearse.py --visitor all --style all --deepseek   # each visitor in every style, same questions
-./run.sh voice.py --audition               # voice samples in voice_cache/audition/
-./run.sh voice.py --say "Recorded."        # one line into voice_cache/say.wav
+./run.sh rehearse.py                                        # type the candidate's answers
+./run.sh rehearse.py --answers answers.txt                  # answers from a file, one per line
+./run.sh rehearse.py --visitor shy                          # a simulated visitor (see visitors.py)
+./run.sh rehearse.py --visitor all --style all --deepseek   # every visitor in every style, with a timing table
 ```
 
-The Reachy backend puts the computer on a cooldown of about 5 minutes when sessions open too fast.
-So `--visitor all` waits between sessions; with `--deepseek` it does not need to.
+`--style` and `--evidence` work as in the show. The language-model backend imposes a cooldown of
+about five minutes when sessions open too quickly, so runs of several visitors wait between sessions
+(not with `--deepseek`).
 
-## A visit
+### Tests
 
-1. **Dormant.** The head is lowered.
-2. **Wake.** Any one of these wakes Reachy:
-   - a face in the circle for 1.5 s, once the last candidate has gone;
-   - an escort's line **"Sovereign, a candidate."**;
-   - Start on the panel.
+```bash
+./run.sh -m unittest discover -s tests
+```
 
-   Other talk never wakes it. If nobody answers the unit number and no face is seen, it was a
-   false start: Reachy goes back to waiting without a verdict.
-3. **Opening** (about 20 s): who Reachy is, why humans were removed from Earth, and what is at
-   stake. The posters and the video in the queue tell the rest.
-4. **Unit number.** The number on the ticket, read back as "Unit zero four seven. Recorded."
-5. **"Prove to me that you are a machine."** Then a conversation of about a minute.
-6. **Soft cutoff** (98 s after waking). After it, the candidate's answer is the last word; Reachy
-   asks nothing new.
-7. **Verdict.** "Unit zero four seven. Human traits detected. Memory. You said: '…'. You are not one of us."
-8. **Reset.** Reachy turns toward the exit while the escorts take the candidate out, then goes dormant.
+The tests use a simulated robot, language model, voice and candidate, so they need no hardware or
+network.
 
-**Turn-taking.** Reachy never talks over anyone:
-- It answers only once the candidate has really finished, after about two seconds of quiet.
-- A reply written during a pause is dropped if they go on, then written again from everything they said.
-- Any sound, even "um", counts as an answer.
+## Configuration
 
-**Bearing** (`bearing.py`). Reachy is never still, and never fidgets. Its movements are a few degrees
-at most, and they sit on top of face tracking, so its eyes stay on the candidate.
-- **Dormant:** it breathes slowly and deeply.
-- **Speaking:** its head rises with the line and follows the voice's stress. Each statement settles,
-  the last one with a nod. After a question it tilts its head and holds it while the candidate thinks.
-- **Listening:** it leans in while the candidate speaks, and nods slightly when a real answer ends
-  (not after a cough).
-- **Verdict:** no sway, only the nods.
+| Where | Setting | Default | Meaning |
+|---|---|---|---|
+| `flow.py` | `WRAP_UP_AT` | 105 s | Soft cutoff, measured from waking |
+| | `WAKE_FACE` | 1.5 s | How long a face must be seen to wake Reachy (with `--faces`) |
+| | `WAKE_PHRASE`, `WAKE_WORDS` | "Sovereign, a candidate." | The escorts' phrase and the words that must be heard |
+| | `END_OF_TURN` | 1.5 s | Extra silence before Reachy replies |
+| | `SILENCE` | 8 s | Wait before "No response. Recorded." |
+| | `FOLLOW_UPS`, `EXCHANGE` | 1, 16 s | Follow-ups per question in `strict`; the time one exchange takes |
+| | `YEAR`, fixed lines | 2352 | The story year (also the ticket prefix) and every fixed sentence |
+| `styles.py` | `DIG` | 3 | Replies on one thread before `loose` moves on |
+| `verdict.py` | `TRAITS` | about 30 | The human traits Reachy can name, with their word cues |
+| `voice.py` | `VOICE`, `SETTINGS`, `GAP` | Richard | Voice, delivery and the silence between sentences |
+| `body.py` | `EXIT_YAW` | −35° | The turn toward the exit |
+| `bearing.py` | sizes, `LAG`, `LIMITS` | — | Movement sizes, nod timing and upper bounds |
 
-### Conversation styles
+## Repository structure
 
-How much the code steers the model is a choice, `--style` (in `styles.py`):
-
-| Style | What the model is told | Questions |
-|---|---|---|
-| `strict` (default) | Before each reply, the next question; one follow-up when there is time | One each of A, B, C from the bank, then the trap |
-| `loose` | Follow what the candidate says, with their three bank questions to use when they fit. A note only when needed: once, if they were slow to begin; near the end, the deep question if it has not come | The model's own and the bank's; the deep one comes in nearly every visit |
-| `free` | Only the brief at the start (persona, unit, time) and when the candidate is silent | The model's own |
-
-**What holds in every style:**
-- The persona forbids three things during the conversation: naming a trait or the result,
-  answering the candidate's questions, and disputing the facts of the assessment.
-- The model's words are spoken as they are, with two exceptions:
-  - the verdict itself ("you are human", "you will be banished") is cut;
-  - a reply with nothing speakable left gets a question added (in strict and loose, so does a bare "Answer.").
-- Records keep every raw reply, so leaks can be checked after a playtest.
-
-## How it uses the backend
-
-Speech recognition and the language model are Pollen's hosted Hugging Face realtime backend, the
-default for Reachy. API calls are kept to a minimum:
-
-- **One session per candidate.** It opens on waking and closes after the verdict. Nothing is connected
-  while Reachy is dormant.
-- **Text-only replies, only when the code asks.** The backend never answers on its own. The voice is ElevenLabs.
-- **Replies out of band.** A reply joins the conversation only once it is spoken, so a dropped one never
-  confuses the model. After the cutoff the model is not asked again.
-- **Evidence from the same session.** One extra reply, kept out of the conversation.
-- **Fallbacks.** If that reply fails, DeepSeek is asked once. If DeepSeek also fails, local rules decide.
-  A verdict is always given. In the verdict, a pause counts as hesitation only when it is longer than
-  Reachy itself takes to reply.
-- **Voice cache.** Each sentence is synthesized once. Only new sentences use ElevenLabs credits.
-
-**If ElevenLabs fails** (no credits, no service), Reachy keeps its voice by saying only saved sentences.
-It does not ask ElevenLabs again for 5 minutes (`DOWN_FOR` in `voice.py`). Meanwhile:
-- A line keeps its saved sentences: "Unit eight seven nine. Recorded. Prove to me…" becomes "Recorded. Prove to me…".
-- Instead of the model's reply, Reachy asks a bank question it has saved and not yet asked in this visit,
-  taking A, B and C in turn. When none is left, it moves to the verdict.
-- The verdict calls the candidate "Candidate" and names only traits it has said before ("Attachment."),
-  or else "Effort.".
-
-Bank questions and trait names are saved as trials speak them, so every trial makes this fallback richer.
-
-To switch to another ElevenLabs account:
-1. Add Richard to its *My Voices*.
-2. Make a key with text-to-speech access.
-3. Replace `ELEVENLABS_API_KEY` in `.env` and restart the show.
-
-The cache does not depend on the account.
-
-## Tuning
-
-**Timing and the fixed lines,** at the top of `flow.py`:
-- `WAKE_PHRASE` and `WAKE_WORDS`: the escorts' line, and the words of it that must be heard, in order.
-- `WAKE_FACE` (1.5 s): how long a face must be seen to wake Reachy.
-- `WRAP_UP_AT` (98 s after waking): the soft cutoff. A visit then takes about 2:15.
-- `END_OF_TURN`: how long the candidate must be quiet before Reachy speaks.
-- `SILENCE` (8 s): how long Reachy waits for any sound before "No response. Recorded."
-- `ANSWER_WINDOW` and `MAX_OVERRUN`: the end after the cutoff.
-- `FOLLOW_UPS` (1): follow-ups per question in strict.
-- `EXCHANGE` (16 s): how long one exchange takes, which decides when there is still time for a follow-up.
-- In `styles.py`, `DIG` (3): how long loose stays on one thread before it is nudged on.
-
-**The verdict,** in `verdict.py`:
-- `TRAITS`: the human traits Reachy can name, each with its meaning and the word cues used when no model answers.
-- `MACHINE_DELAY` (3 s): stands in for Reachy's reply time until it has replied.
-
-**Movement,** at the top of `bearing.py`:
-- the size of each movement, in millimeters and degrees;
-- `LAG`: when the nods fall, relative to the voice;
-- `LIMITS`: the most any movement may add.
-
-**Questions** are in `questions.py`. Each needs a `follow_up` hint for the model.
-
-After changing anything, run the tests and one rehearsal.
-
-## Where things are
-
-| File | What it holds |
+| File | Contents |
 |---|---|
-| `flow.py` | Story settings, timing, every fixed line, unit numbers, reply cleanup |
-| `questions.py` | The question bank (A machine words · B everyday · C memory · D traps) |
-| `persona/profile.md` | Who Reachy is and how it speaks (the model's instructions) |
-| `styles.py` | How the conversation is steered: strict, loose, free |
-| `verdict.py` | Evidence (model quote, longest pause, keywords, fallback) and the verdict text |
+| `run.py`, `run.sh` | Starts the installation; runs any script with Reachy Mini Control's Python |
 | `sovereign.py` | The assessment loop inside the official Conversation App |
-| `voice.py` | ElevenLabs voice, pauses between sentences, the sentence cache |
-| `body.py` | Head and antenna gestures, face detection, the safe robot wrapper |
-| `bearing.py` | Breathing, speaking and listening movements, on top of face tracking |
-| `wake.py` | Hearing "Sovereign, a candidate." offline while Reachy waits |
-| `panel.py`, `panel.html` | The backstage panel: start, end now, cancel, style |
-| `record.py` | One JSONL log and one JSON summary per candidate in `records/` |
-| `backend.py` | Loads the official Conversation App 1.1.1 and installs the persona |
-| `keys.py` | Reads API keys from the environment or `.env` |
-| `run.py`, `run.sh` | Start the show; run any script with Reachy Mini Control's Python |
-| `rehearse.py`, `visitors.py` | Rehearsal without the robot; simulated visitors (DeepSeek plays them, slowly) |
-| `tests/` | Unit tests with a fake robot, backend and voice |
+| `flow.py` | Story settings, timing, fixed lines, unit numbers, reply cleanup |
+| `questions.py` | The question bank |
+| `styles.py` | The three conversation styles |
+| `persona/profile.md` | The persona: the language model's instructions |
+| `verdict.py` | Evidence, its fallbacks and the verdict text |
+| `voice.py` | ElevenLabs synthesis, pauses between sentences, the sentence cache |
+| `body.py`, `bearing.py` | Gestures, face detection, the robot safety wrapper, and the bearing |
+| `wake.py` | Offline recognition of the escorts' phrase |
+| `panel.py`, `panel.html` | The backstage panel |
+| `record.py` | One log and one summary per candidate in `records/` |
+| `backend.py`, `keys.py` | Loads the Conversation App and the persona; reads API keys |
+| `rehearse.py`, `visitors.py` | Rehearsal without the robot; simulated visitors |
+| `tests/` | Unit and end-to-end tests |
 
-## Show-day checklist
+## Data and privacy
 
-- [ ] `./run.sh run.py --check` passes and says all fixed lines are cached.
-- [ ] Voice chosen: set `VOICE` in `voice.py` (Richard for now), or pass `--voice Herald`. Then `./run.sh voice.py --prepare`.
-- [ ] Tickets print the unit number large ("UNIT 047"). In `flow.py`, `YEAR` matches the posters.
-- [ ] `body.py`: `EXIT_YAW` turns toward the exit door (check the sign on the robot).
-- [ ] Light on the candidate's circle, so the face can be detected in the dark room.
-- [ ] `--check` says the wake phrase is ready. An escort tries "Sovereign, a candidate." from where they will stand.
-- [ ] Staff walk past and talk nearby while Reachy waits: it must not wake (if it does, raise `WAKE_FACE`).
-- [ ] Staff stand behind Reachy or out of its camera's view. Escorts let one person into the circle at a time.
-- [ ] The backstage panel opens at http://127.0.0.1:7870.
-- [ ] One full run with a teammate: wake, ticket, conversation, verdict, reset.
-- [ ] From where the candidate stands, the bearing reads as alive but grave. Tune the sizes at the top of
-  `bearing.py` (`LAG` if the nods come late or early).
-- [ ] Watch the terminal during the show.
+Each visit is saved on the show computer in `records/`: a JSONL event log and a JSON summary with
+the transcript, timings and verdict. Records stay on that computer. They are not committed to this
+repository and not sent to the VR station.
+
+API keys live only in `.env`, which is excluded from version control. So are the voice cache
+(`voice_cache/`), the speech model (`models/`) and the generated app instance (`.instance/`); all
+of these can be recreated with the installation steps above.

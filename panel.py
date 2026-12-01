@@ -1,8 +1,8 @@
 """The backstage panel: http://127.0.0.1:7870 on the show Mac, out of the visitors' view.
 
 Start a visit by hand, end one now (Reachy goes straight to the verdict), cancel
-one (no verdict, back to waiting), or choose the conversation style for the next
-visit. Nothing needs it: Reachy runs the show alone. It listens on this Mac only
+one (no verdict, back to waiting), choose the conversation style for the next
+visit, whether the next verdict gives its evidence, or whether faces wake Reachy. Nothing needs it: Reachy runs the show alone. It listens on this Mac only
 and refuses pages from anywhere else.
 """
 import threading
@@ -33,6 +33,17 @@ def serve(handler):
         guard(request)
         return FileResponse(PAGE)
 
+    def ask(request, method, value):
+        """Call one of the Sovereign's panel methods; refusals come back as 409."""
+        guard(request)
+        sovereign = handler()
+        if sovereign is None:
+            raise HTTPException(503, "Reachy is still starting.")
+        try:
+            return getattr(sovereign, method)(value)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+
     @app.get("/status")
     def status(request: Request):
         guard(request)
@@ -41,25 +52,19 @@ def serve(handler):
 
     @app.post("/style/{name}")
     def style(name: str, request: Request):
-        guard(request)
-        sovereign = handler()
-        if sovereign is None:
-            raise HTTPException(503, "Reachy is still starting.")
-        try:
-            return {"style": sovereign.panel_style(name)}
-        except ValueError as exc:
-            raise HTTPException(409, str(exc)) from None
+        return {"style": ask(request, "panel_style", name)}
+
+    @app.post("/evidence/{state}")
+    def evidence(state: str, request: Request):
+        return {"evidence": ask(request, "panel_evidence", state)}
+
+    @app.post("/faces/{state}")
+    def faces(state: str, request: Request):
+        return {"faces": ask(request, "panel_faces", state)}
 
     @app.post("/{action}")
     def act(action: str, request: Request):
-        guard(request)
-        sovereign = handler()
-        if sovereign is None:
-            raise HTTPException(503, "Reachy is still starting.")
-        try:
-            return {"phase": sovereign.panel_action(action)}
-        except ValueError as exc:
-            raise HTTPException(409, str(exc)) from None
+        return {"phase": ask(request, "panel_action", action)}
 
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
     threading.Thread(target=server.run, daemon=True, name="panel").start()
