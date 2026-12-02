@@ -54,7 +54,10 @@ and the panel can cancel it.
   - **D**: traps, for candidates who stay convincingly mechanical.
 
   Each question is short, in plain words and easy to answer in a few seconds, yet invites
-  something personal. Questions used in the previous five visits are avoided.
+  something personal. Many mirror the questions on the stars of the VR sky, so a candidate may
+  find their own question there, answered by someone banished before. A candidate's three
+  questions are on three different themes, and questions used in the previous five visits are
+  avoided.
 - **Persona** (`persona/profile.md`): calm, polite, exact and solemn. Reachy picks up the
   candidate's own words and answers them with machine logic ("You said 'my sister'. Machines do not
   have sisters. Explain."). It never names a trait or the result during the conversation. It never
