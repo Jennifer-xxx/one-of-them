@@ -66,6 +66,14 @@ class Bearings(unittest.TestCase):
             self.assertLess(np.abs(antennas - before_antennas).max() / STEP, 1.0, f"antennas too quick at {t}")
             before, before_antennas = now, antennas
 
+    def test_speaking_never_lifts_the_antennas_toward_upright(self):
+        """Near upright the antennas shake, so a line only ever lowers them (its nods)."""
+        b = awake(-10.0)
+        b.speak(line(1.2, 0.6, 2.0), "Candidate. Recorded. Where were you manufactured?", 1.0)
+        lifted = [b.antennas(t) for t in np.arange(0.0, 10.0, STEP)]
+        self.assertLessEqual(max(a[0] for a in lifted), 1e-9)
+        self.assertGreaterEqual(min(a[1] for a in lifted), -1e-9)
+
     def test_the_last_statement_ends_with_a_nod(self):
         b, start = awake(), 10.0
         b.speak(line(1.0, 1.5), "Recorded. Answer the question.", start)

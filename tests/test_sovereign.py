@@ -356,7 +356,7 @@ class Assessment(unittest.IsolatedAsyncioTestCase):
     async def test_when_elevenlabs_fails_reachy_speaks_only_saved_sentences(self):
         saved = {s for line in flow.CACHED_LINES for s in flow.split_sentences(line)}
         saved |= {flow.NEXT_QUESTION, "Recorded.", "Attachment.", "What is your function?",
-                  "What is your comfort food?"}
+                  "What is the last song you listened to?"}
 
         async def saved_voice(text, voice_name=None, rng=None):
             if not all(s in saved for s in flow.split_sentences(text)):
@@ -374,9 +374,9 @@ class Assessment(unittest.IsolatedAsyncioTestCase):
                     said = await self.run_assessment(handler, candidate, speech=saved_voice)
                 self.assertEqual(said[1], f"Recorded. {flow.CHALLENGE}")              # the unit number is not saved
                 self.assertIn("Next question. What is your function?", said)          # saved questions, A then B
-                self.assertIn("Next question. What is your comfort food?", said)
+                self.assertIn("Next question. What is the last song you listened to?", said)
                 self.assertLess(said.index("Next question. What is your function?"),
-                                said.index("Next question. What is your comfort food?"))
+                                said.index("Next question. What is the last song you listened to?"))
                 self.assertEqual(said[-1], expected)
                 self.assertTrue(all(s in saved for line in said for s in flow.split_sentences(line)))
 

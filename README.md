@@ -49,12 +49,12 @@ and the panel can cancel it.
 
 - **Questions** (`questions.py`) come from a bank in four groups:
   - **A**: machine vocabulary applied to a human life ("Where were you manufactured?").
-  - **B**: everyday details ("What is your comfort food?").
-  - **C**: memory and attachment ("What sound makes you feel at home?").
+  - **B**: everyday details ("What food makes you feel better?").
+  - **C**: memory and attachment ("What sound reminds you of home?").
   - **D**: traps, for candidates who stay convincingly mechanical.
 
-  Each question is easy to answer in a few seconds, yet invites something personal. Questions
-  used in the previous five visits are avoided.
+  Each question is short, in plain words and easy to answer in a few seconds, yet invites
+  something personal. Questions used in the previous five visits are avoided.
 - **Persona** (`persona/profile.md`): calm, polite, exact and solemn. Reachy picks up the
   candidate's own words and answers them with machine logic ("You said 'my sister'. Machines do not
   have sisters. Explain."). It never names a trait or the result during the conversation. It never

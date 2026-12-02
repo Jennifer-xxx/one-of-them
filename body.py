@@ -217,14 +217,17 @@ class Body:
 class SafeRobot:
     """The robot as the Conversation App sees it (adapted from the midterm).
 
-    Antenna targets are checked and clamped; an antenna failure never stops the
-    head, body or voice, and after repeated failures antennas are left alone.
+    Antenna targets are checked and clamped, and kept about 10 degrees from upright,
+    where the antennas shake (the SDK's own rest pose keeps the same margin). An
+    antenna failure never stops the head, body or voice, and after repeated
+    failures antennas are left alone.
     The app's speech-driven head wobble is disabled: the Sovereign moves with its
     own bearing instead (bearing.py).
     """
     HEAD_BODY_IDS = ["body_rotation"] + [f"stewart_{i}" for i in range(1, 7)]
     ANTENNA_IDS = ["left_antenna", "right_antenna"]
     ANTENNA_LIMIT = 1.2
+    UPRIGHT_MARGIN = 0.17                 # radians: the first antenna stays at or below -0.17, the second at or above
     ANTENNA_FAILURE_LIMIT = 20
 
     def __init__(self, robot):
@@ -252,7 +255,8 @@ class SafeRobot:
             return None
         if len(values) != 2 or not all(math.isfinite(v) for v in values):
             return None
-        return [max(-self.ANTENNA_LIMIT, min(self.ANTENNA_LIMIT, v)) for v in values]
+        left, right = min(values[0], -self.UPRIGHT_MARGIN), max(values[1], self.UPRIGHT_MARGIN)
+        return [max(-self.ANTENNA_LIMIT, left), min(self.ANTENNA_LIMIT, right)]
 
     def _failed(self, exc):
         with self._lock:

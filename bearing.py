@@ -32,7 +32,7 @@ LAG = 0.12                          # seconds from queueing a line to hearing it
 DORMANT_BREATH = (12.0, 2.0, 1.5, 0.08)  # period (s), z, pitch, antennas
 AWAKE_BREATH = (9.0, 1.2, 0.6)           # period (s), z, pitch
 WANDER = (23.0, 2.0, 31.0, 1.2)     # awake: yaw period (s) and degrees, roll period (s) and degrees
-PRESENCE = (2.5, -2.5, 0.2)         # while speaking: z, pitch (chin up), antennas (raised)
+PRESENCE = (2.5, -2.5)              # while speaking: z, pitch (chin up); the antennas are not raised (see body.py)
 STRESS = (1.0, -1.5)                # with the voice's loudness: z, pitch
 PHRASE_ROLL = (1.8, -1.2, 1.0, -1.6)  # a slightly different tilt of the head for each sentence
 NOD = (4.0, 0.12)                   # after the last statement: pitch, antennas (dipped)
@@ -105,8 +105,7 @@ class _Line:
         """{"z", "pitch", "roll", "antennas"} this line adds at `now`."""
         fade = 1.0 if self.cut is None else 1 - _ramp(now - self.cut, 0.5)
         presence = _ramp(now - self.start, 0.6) * (1 - _ramp(now - self.end - 0.2, 0.9))
-        z, pitch, roll = PRESENCE[0] * presence, PRESENCE[1] * presence, 0.0
-        antennas = PRESENCE[2] * presence
+        z, pitch, roll, antennas = PRESENCE[0] * presence, PRESENCE[1] * presence, 0.0, 0.0
         spoken = [s for s in self.sentences if s["start"] <= now]
         if spoken and not self.grave:
             s = spoken[-1]
