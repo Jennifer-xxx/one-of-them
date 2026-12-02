@@ -4,7 +4,7 @@
 
 ## Overview
 
-In the year 2352, machines govern Earth. Humans were found unstable and removed, and the few who
+In the year 2452, machines govern Earth. Humans were found unstable and removed, and the few who
 remain hide among the machines. Every visitor to the installation is a *candidate*. They stand
 before Reachy, the Sovereign, and must prove that they are a machine.
 
@@ -276,7 +276,7 @@ network.
 | | `END_OF_TURN` | 1.5 s | Extra silence before Reachy replies |
 | | `SILENCE` | 8 s | Wait before "No response. Recorded." |
 | | `FOLLOW_UPS`, `EXCHANGE` | 1, 16 s | Follow-ups per question in `strict`; the time one exchange takes |
-| | `YEAR`, fixed lines | 2352 | The story year (also the ticket prefix) and every fixed sentence |
+| | `YEAR`, fixed lines | 2452 | The story year (the prefix of each recorded unit number; tickets print only the unit) and every fixed sentence |
 | `styles.py` | `DIG` | 3 | Replies on one thread before `loose` moves on |
 | `verdict.py` | `TRAITS` | about 30 | The human traits Reachy can name, with their word cues |
 | `voice.py` | `VOICE`, `SETTINGS`, `GAP` | Richard | Voice, delivery and the silence between sentences |

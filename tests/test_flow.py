@@ -10,31 +10,31 @@ import voice
 class Designations(unittest.TestCase):
     def test_unit_number(self):
         for heard in ["zero four seven", "Oh four seven", "Unit 047", "UNIT 047. Unit 047, that is me.",
-                      "My unit number is 047, I think", "two three five two zero four seven", "2352-047",
-                      "Twenty-three fifty-two, oh four seven", "Unit two three five two, zero forty-seven",
-                      "047, two three five two"]:
+                      "My unit number is 047, I think", "two four five two zero four seven", "2452-047",
+                      "Twenty-four fifty-two, oh four seven", "Unit two four five two, zero forty-seven",
+                      "047, two four five two"]:
             with self.subTest(heard=heard):
-                self.assertEqual(flow.parse_designation(heard), "2352-047")
+                self.assertEqual(flow.parse_designation(heard), "2452-047")
 
     def test_no_number(self):
-        for heard in ["I'm Sam", "I don't know", "forty seven", "two three five two", ""]:
+        for heard in ["I'm Sam", "I don't know", "forty seven", "two four five two", ""]:
             with self.subTest(heard=heard):
                 self.assertIsNone(flow.parse_designation(heard))
 
     def test_short_number_only_when_nothing_follows(self):
         self.assertIsNone(flow.parse_designation("forty-seven"))
-        self.assertEqual(flow.parse_designation("forty-seven", partial=True), "2352-047")
-        self.assertEqual(flow.parse_designation("seven", partial=True), "2352-007")
+        self.assertEqual(flow.parse_designation("forty-seven", partial=True), "2452-047")
+        self.assertEqual(flow.parse_designation("seven", partial=True), "2452-007")
 
     def test_ticket_with_another_year_keeps_its_unit(self):
-        self.assertEqual(flow.parse_designation("1984368"), "2352-368")
+        self.assertEqual(flow.parse_designation("1984368"), "2452-368")
 
     def test_a_later_number_is_not_the_unit(self):
-        self.assertEqual(flow.parse_designation("UNIT 047. Assembled on the Ganymede line, model year 2338."),
-                         "2352-047")
+        self.assertEqual(flow.parse_designation("UNIT 047. Assembled on the Ganymede line, model year 2438."),
+                         "2452-047")
 
     def test_read_digit_by_digit(self):
-        self.assertEqual(flow.unit_words("2352-047"), "zero four seven")
+        self.assertEqual(flow.unit_words("2452-047"), "zero four seven")
 
     def test_number_words(self):
         self.assertEqual(flow.number_words(2.4), "two point four")
@@ -118,7 +118,7 @@ class Script(unittest.TestCase):
             self.assertFalse(flow.heard_wake_phrase(heard), heard)
 
     def test_brief_names_unit_time_and_style(self):
-        brief = flow.candidate_brief("2352-047", 50, "You choose your own questions.")
+        brief = flow.candidate_brief("2452-047", 50, "You choose your own questions.")
         self.assertIn('"Unit zero four seven"', brief)
         self.assertIn("about 50 seconds", brief)
         self.assertIn("You choose your own questions. Never announce the result.", brief)

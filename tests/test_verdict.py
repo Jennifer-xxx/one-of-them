@@ -80,7 +80,7 @@ class Choice(unittest.TestCase):
     def test_nothing_at_all_still_gives_a_verdict(self):
         chosen = verdict.choose([], 0, ["Affirmative zero."][:0])
         self.assertEqual(chosen, [verdict.EFFORT])
-        text = verdict.verdict_text("2352-047", chosen)
+        text = verdict.verdict_text("2452-047", chosen)
         self.assertTrue(text.startswith("Unit zero four seven. Human traits detected. Effort."))
         self.assertIn("You are not one of us.", text)
 

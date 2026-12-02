@@ -5,7 +5,7 @@ Pure functions only (no robot, no network), so all of it is unit-tested.
 import re
 
 # --- Story settings (change these with the posters and tickets) ---------------
-YEAR = "2352"                     # story year; also the designation prefix, e.g. 2352-047
+YEAR = "2452"                     # story year, after the VR's stars (banished 2437-2451); designations read 2452-047
 WAKE_PHRASE = "Sovereign, a candidate."   # an escort's line that calls Reachy (heard offline)
 WAKE_WORDS = ("sovereign", "candidate")   # what must be heard of it, in this order
 # After the verdict, escorts take the candidate away, so Reachy gives no directions.
@@ -102,7 +102,7 @@ _SMALL = [*_UNITS] + [*_TEENS]       # 0..19 as words
 
 
 def digits_from_speech(text):
-    """All digits in a spoken number: 'twenty-three fifty-two, oh four seven' -> '2352047'."""
+    """All digits in a spoken number: 'twenty-four fifty-two, oh four seven' -> '2452047'."""
     tokens = re.findall(r"\d+|[a-z]+", text.casefold().replace("-", " "))
     digits, i = [], 0
     while i < len(tokens):
@@ -130,16 +130,17 @@ def digits_from_speech(text):
 
 
 def parse_designation(text, year=YEAR, partial=False):
-    """The unit number on the ticket: 'zero four seven' -> '2352-047'; None if none is heard.
+    """The unit number on the ticket: 'zero four seven' -> '2452-047'; None if none is heard.
 
-    The year is the same on every ticket, so it is ignored wherever it is said, and a
-    number said twice counts once. With partial=True, one or two digits ('forty-seven')
-    are accepted too; the caller first waits a moment in case more digits follow.
+    Tickets print only the unit. The year is the same for everyone, so it is ignored
+    wherever it is said, and a number said twice counts once. With partial=True, one or
+    two digits ('forty-seven') are accepted too; the caller first waits a moment in case
+    more digits follow.
     """
     digits = digits_from_speech(text)
     unit = digits.replace(year, "")
     if len(digits) == 7 and unit == digits:
-        # a ticket number with another year ("1984 368"), unless the unit came first ("047, model year 2338")
+        # a ticket number with another year ("1984 368"), unless the unit came first ("047, model year 2438")
         unit = digits[:3] if digits[3:5] == year[:2] and digits[:2] != year[:2] else digits[4:]
     if len(unit) >= 3:
         return f"{year}-{unit[:3]}"
@@ -149,7 +150,7 @@ def parse_designation(text, year=YEAR, partial=False):
 
 
 def unit_words(designation):
-    """'2352-047' -> 'zero four seven' (read digit by digit)."""
+    """'2452-047' -> 'zero four seven' (read digit by digit)."""
     return " ".join(_WORDS[d] for d in designation.split("-")[-1])
 
 

@@ -8,10 +8,11 @@ import asyncio
 import json
 import re
 
+import flow
 import verdict
 
 SCENE = """You are role-playing ONE visitor at an immersive art installation. In a dark room a small
-robot, Reachy, plays the Sovereign of Earth in the year 2352, where machines rule and humans were
+robot, Reachy, plays the Sovereign of Earth in the year {year}, where machines rule and humans were
 found unstable and removed from Earth. Posters and a video in the queue told you the story: you must convince the robot that
 you are a machine. Your ticket says UNIT {unit}. You only hear what the robot says aloud.
 
@@ -76,7 +77,7 @@ class Visitor:
     def __init__(self, name, unit="047"):
         person, self.rate = PEOPLE[name]
         self.name, self.turn, self.echo = name, 0, True
-        self.messages = [{"role": "system", "content": SCENE.format(person=person, unit=unit)}]
+        self.messages = [{"role": "system", "content": SCENE.format(person=person, unit=unit, year=flow.YEAR)}]
 
     async def answer(self, heard):
         """(seconds before they start, what they say) after hearing Reachy's lines."""

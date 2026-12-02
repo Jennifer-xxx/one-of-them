@@ -75,7 +75,7 @@ async def slow_voice(text, voice_name=None, rng=None):
 
 class Assessment(unittest.IsolatedAsyncioTestCase):
     def make(self, connected=True, face=True, answers=(), replies=(), think=0.0, camera=True,
-             unit="two three five two zero four seven", style="strict", evidence=False, faces=False):
+             unit="two four five two zero four seven", style="strict", evidence=False, faces=False):
         folder = tempfile.mkdtemp()
         cls = sovereign.install(folder, style=style, evidence=evidence, faces=faces)
         movement = SimpleNamespace(set_speaking=lambda *_: None, set_listening=lambda *_: None)
@@ -164,7 +164,7 @@ class Assessment(unittest.IsolatedAsyncioTestCase):
                      "You said 'my mother'. Machines do not have mothers. Explain.",
                      "Recorded. Next question. What sound makes you feel at home?"], evidence=True)
         said = await self.run_assessment(handler, candidate)
-        self.assertEqual(handler.record.data["designation"], "2352-047")
+        self.assertEqual(handler.record.data["designation"], "2452-047")
         self.assertIn("Unit zero four seven. Recorded. " + flow.CHALLENGE, said)
         self.assertTrue(any("Unit zero four seven" in item for item in connection.items))
         self.assertEqual(said[0], flow.OPENING)

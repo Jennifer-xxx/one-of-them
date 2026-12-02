@@ -188,7 +188,7 @@ AUDITION = " ".join([
     "Candidate. I am Reachy, First of my Line, Sovereign of Earth.",
     "Answer my questions as a machine would.",
     "You said 'my mother'. Machines do not have mothers. Explain.",
-    "Unit two three five two, zero four seven. Human traits detected.",
+    "Unit zero four seven. Human traits detected.",
     flow.NOT_ONE_OF_US, "Relocation has been scheduled.",
 ])
 SHORTLIST = ["Richard", "Herald", "Elderon", "Cassius", "Deus", "Boss", "Hagen", "Architect",

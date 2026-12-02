@@ -12,14 +12,14 @@ class Records(unittest.TestCase):
     def test_log_and_summary(self):
         with tempfile.TemporaryDirectory() as folder:
             record = Record(folder)
-            record.set(designation="2352-047", questions=["A01", "B02"])
+            record.set(designation="2452-047", questions=["A01", "B02"])
             record.turn("Reachy", "State your designation.")
-            record.turn("Candidate", "two three five two zero four seven")
+            record.turn("Candidate", "two four five two zero four seven")
             record.pause(2.4, "What is your function?")
             record.close()
             summary = json.loads((Path(folder) / f"{record.id}.json").read_text())
             self.assertEqual(summary["status"], "complete")
-            self.assertEqual(record.candidate_lines(), ["two three five two zero four seven"])
+            self.assertEqual(record.candidate_lines(), ["two four five two zero four seven"])
             self.assertEqual(record.longest_pause(), 2.4)
             log = (Path(folder) / f"{record.id}.jsonl").read_text().splitlines()
             self.assertEqual(json.loads(log[-1])["type"], "closed")
