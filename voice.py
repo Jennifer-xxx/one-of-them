@@ -29,9 +29,8 @@ HERE = Path(__file__).resolve().parent
 CACHE = HERE / "voice_cache"
 RATE = 16000
 
-# Candidate voices from the ElevenLabs voice library (any other voice id works too).
+# ElevenLabs library voices. A voice ID accessible to your account also works.
 VOICES = {
-    # round 3: solemn and majestic, not necessarily robotic
     "Richard": "i6icHCFicH3kzHTat04x",       # regal, deep British (Shakespearean)
     "Herald": "dVvfgwuNNviTdZB4tqJt",        # British "voice of god" for ceremonies
     "Elderon": "NwyAvGnfbFoNNEi4UuTq",       # old, ancient, intimidating British
@@ -43,13 +42,6 @@ VOICES = {
     "Cate": "J64VNrjLE6uKFBKlxfSJ",          # female, deep British RP, gravitas
     "Elariel": "ksryVoNAGZT8GxWCTiVm",       # female, epic ethereal queen
     "Kristen": "Qbw4VpyUrHEG7NigKzty",       # female, cold regal queen
-    # round 3, made for Reachy with ElevenLabs Voice Design (saved in our account)
-    "Throne1": "2cY4QegB1qmpT8UuZSJt",       # "ancient sovereign in a stone hall", male
-    "Throne2": "J2b2h15q32Ha09cWyzrP",
-    "Throne3": "GtbpVnAJlu306VAwi1y9",
-    "Oracle1": "RUL33FtdgEsDvVC7MhK3",       # "timeless sovereign intelligence", asked for androgynous
-    "Oracle2": "iFxf9JYjtqj1gx5VRPNM",
-    # round 2
     "Omen": "CrNUbxAbVlZQLoFZx44C",          # ominous, cosmic oracle
     "Freeman": "1CgVOaiK0YikcFJJHWV0",       # deep and commanding
     "Sigma": "bAq8AI9QURijOtmeFFqT",         # calm space-computer AI
@@ -58,12 +50,11 @@ VOICES = {
     "David": "jvcMcno3QtjOzGtfpjoI",         # old British documentary narrator
     "Medraut": "dG7SBJDxDoZkQUrwvqrD",       # refined British mastermind
 }
-VOICE = os.environ.get("REACHY_VOICE", "Richard")     # for now; the group has not voted yet
+VOICE = os.environ.get("REACHY_VOICE", "Richard")
 MODEL = os.environ.get("ELEVENLABS_MODEL", "eleven_multilingual_v2")
-# Solemn but alive: very high stability with no style sounded flat and mechanical.
 SETTINGS = {"stability": 0.55, "similarity_boost": 0.85, "style": 0.25, "use_speaker_boost": True, "speed": 0.9}
-GAP = (0.45, 0.6)         # seconds of real silence between sentences (0.7-1.0 made every turn ~2 s longer)
-CONCURRENT = 4            # the ElevenLabs plan allows 10 requests at once; leave headroom
+GAP = (0.45, 0.6)         # seconds of silence between sentences
+CONCURRENT = 4
 DOWN_FOR = 300            # after ElevenLabs fails, seconds of saved sentences only before it is tried again
 _slots = None
 _down_until = 0.0
@@ -142,7 +133,7 @@ async def _synthesize(text, voice):
                 if response.status_code == 200:
                     break
                 if response.status_code in (401, 402, 403) or attempt == 2:   # no credits or a bad key: final
-                    raise RuntimeError(f"ElevenLabs {response.status_code}: {response.text[:200]}")
+                    raise RuntimeError(f"ElevenLabs request failed (HTTP {response.status_code}).")
             await asyncio.sleep(0.5 * (attempt + 1))
     return response.content
 
@@ -192,7 +183,7 @@ AUDITION = " ".join([
     flow.NOT_ONE_OF_US, "Relocation has been scheduled.",
 ])
 SHORTLIST = ["Richard", "Herald", "Elderon", "Cassius", "Deus", "Boss", "Hagen", "Architect",
-             "Cate", "Elariel", "Kristen", "Throne1", "Throne2", "Throne3", "Oracle1", "Oracle2"]
+             "Cate", "Elariel", "Kristen"]
 
 
 async def _main(args):

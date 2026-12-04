@@ -1,8 +1,11 @@
 .env
+.env.*
+!.env.example
 .instance/
 records/
 voice_cache/
+models/
+.venv/
 __pycache__/
 *.pyc
 .DS_Store
-models/
